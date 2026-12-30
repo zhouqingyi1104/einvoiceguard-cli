@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "einvoiceguard-cli"
+version = "1.0.0"
+description = "Zero-dependency Python CLI validator for EU EN 16931, German XRechnung 3.0.2, ZUGFeRD 2.2 / Factur-X PDFs, Stripe Invoice JSON, and CSV."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+authors = [{ name = "Qingyi Zhou", email = "lianyoubushou@gmail.com" }]
+dependencies = []
+keywords = ["xrechnung", "zugferd", "factur-x", "en16931", "e-invoice", "germany", "peppol", "stripe", "validator"]
+
+[project.urls]
+Homepage = "https://einvoiceguard.yuanshandai.com/?ref=github"
+"Web Checker" = "https://einvoiceguard.yuanshandai.com/?ref=github"
+Repository = "https://github.com/zhouqingyi1104/einvoiceguard-cli"
+
+[project.scripts]
+einvoiceguard-check = "einvoiceguard_cli.cli:main"
