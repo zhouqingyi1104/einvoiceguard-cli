@@ -1,5 +1,7 @@
 # einvoiceguard-cli
 
+![EinvoiceGuard EN 16931 / XRechnung 3.0 & ZUGFeRD 2.2 Validator](docs/preview.png)
+
 Zero-dependency Python CLI validator for **EU EN 16931**, **German XRechnung 3.0.2 (UBL 2.1)**, **ZUGFeRD 2.2 / Factur-X (CII & FlateDecode Hybrid PDF)**, **Stripe Invoice JSON**, and **CSV billing tables**.
 
 - **Try online free (0 bytes stored):** https://einvoiceguard.yuanshandai.com/?ref=github
