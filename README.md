@@ -6,6 +6,7 @@ Zero-dependency Python CLI validator for **EU EN 16931**, **German XRechnung 3.0
 
 - **Try online free (0 bytes stored):** https://einvoiceguard.yuanshandai.com/?ref=github
 - **Deutsch (E-Rechnung prüfen):** https://einvoiceguard.yuanshandai.com/de/?ref=github
+- **Guides:** [ZUGFeRD 2.2 / Factur-X PDF Validator](https://einvoiceguard.yuanshandai.com/zugferd-validator.html?ref=github) · [DATEV Buchungsstapel CSV (DE)](https://einvoiceguard.yuanshandai.com/datev-buchungsstapel-erechnung.html?ref=github) · [Stripe JSON to XRechnung](https://einvoiceguard.yuanshandai.com/stripe-to-xrechnung.html?ref=github)
 - **License:** MIT (open-core read-only validator — Python 3.11+ stdlib only, zero pip dependencies, zero OCR/LLM calls)
 
 > **Honest Scope:** This is a deterministic **pre-flight validator** designed for fast local checks and CI pipelines. It does not replace a licensed *Steuerberater*, official KoSIT Schematron reference validation, or veraPDF PDF/A-3b certification.
@@ -35,6 +36,8 @@ einvoiceguard-check invoice.xml --strict
 
 ## GitHub Actions CI Snippet
 
+Drop-in composite Action (zero pip install, zero network calls):
+
 ```yaml
 name: Validate E-Invoices
 on: [push, pull_request]
@@ -43,12 +46,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: zhouqingyi1104/einvoiceguard-cli@v1.1.0
         with:
-          python-version: "3.12"
-      - run: |
-          git clone --depth 1 https://github.com/zhouqingyi1104/einvoiceguard-cli.git /tmp/eg
-          python /tmp/eg/einvoiceguard_check.py invoices/*.xml --strict
+          files: 'invoices/*.xml invoices/*.pdf'
+          strict: 'true'
+          json: 'false'
 ```
 
 ## What It Checks (22 Deterministic Rules)

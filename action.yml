@@ -1,0 +1,51 @@
+name: 'EinvoiceGuard EN 16931 / XRechnung Validator'
+description: 'Zero-dependency pre-flight validator for EN 16931, German XRechnung 3.0.2, ZUGFeRD 2.2 / Factur-X PDFs, Stripe JSON & CSV'
+author: 'EinvoiceGuard (zhouqingyi1104)'
+branding:
+  icon: 'check-circle'
+  color: 'gray-dark'
+
+inputs:
+  files:
+    description: 'Space-separated file paths or shell globs to validate (XML, PDF, JSON, CSV).'
+    required: true
+  strict:
+    description: 'Exit non-zero on validation warnings as well as errors (true/false).'
+    required: false
+    default: 'true'
+  json:
+    description: 'Emit machine-readable JSON output (true/false).'
+    required: false
+    default: 'false'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Run EinvoiceGuard validator (stdlib only, zero network)
+      shell: bash
+      env:
+        EG_FILES: ${{ inputs.files }}
+        EG_STRICT: ${{ inputs.strict }}
+        EG_JSON: ${{ inputs.json }}
+      run: |
+        set -euo pipefail
+        ARGS=()
+        if [ "$EG_STRICT" = "true" ]; then
+          ARGS+=(--strict)
+        fi
+        if [ "$EG_JSON" = "true" ]; then
+          ARGS+=(--json)
+        fi
+        shopt -s nullglob
+        MATCHED=()
+        for pattern in $EG_FILES; do
+          expanded=( $pattern )
+          if [ ${#expanded[@]} -gt 0 ]; then
+            MATCHED+=("${expanded[@]}")
+          fi
+        done
+        if [ ${#MATCHED[@]} -eq 0 ]; then
+          echo "No files matched pattern(s): $EG_FILES"
+          exit 1
+        fi
+        python3 "${{ github.action_path }}/einvoiceguard_check.py" "${MATCHED[@]}" "${ARGS[@]}"
