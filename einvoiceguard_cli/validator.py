@@ -318,9 +318,13 @@ def _parse_ubl_invoice(root: ET.Element) -> dict[str, Any]:
     lmt = _find_child(root, "LegalMonetaryTotal")
     totals = {
         "line_extension": float(q2(_child_text(lmt, "LineExtensionAmount"))),
+        "allowance_total": float(q2(_child_text(lmt, "AllowanceTotalAmount"))),
+        "charge_total": float(q2(_child_text(lmt, "ChargeTotalAmount"))),
         "tax_exclusive": float(q2(_child_text(lmt, "TaxExclusiveAmount"))),
         "tax_amount": float(q2(_child_text(tax_total, "TaxAmount"))),
         "tax_inclusive": float(q2(_child_text(lmt, "TaxInclusiveAmount"))),
+        "prepaid_amount": float(q2(_child_text(lmt, "PrepaidAmount"))),
+        "rounding_amount": float(q2(_child_text(lmt, "PayableRoundingAmount"))),
         "payable_amount": float(q2(_child_text(lmt, "PayableAmount"))),
     }
 
@@ -454,9 +458,13 @@ def _parse_cii_invoice(root: ET.Element) -> dict[str, Any]:
 
     totals = {
         "line_extension": float(q2(_child_text(summation, "LineTotalAmount"))),
+        "allowance_total": float(q2(_child_text(summation, "AllowanceTotalAmount"))),
+        "charge_total": float(q2(_child_text(summation, "ChargeTotalAmount"))),
         "tax_exclusive": float(q2(_child_text(summation, "TaxBasisTotalAmount"))),
         "tax_amount": float(q2(_child_text(summation, "TaxTotalAmount"))),
         "tax_inclusive": float(q2(_child_text(summation, "GrandTotalAmount"))),
+        "prepaid_amount": float(q2(_child_text(summation, "TotalPrepaidAmount"))),
+        "rounding_amount": float(q2(_child_text(summation, "RoundingAmount"))),
         "payable_amount": float(q2(_child_text(summation, "DuePayableAmount"))),
     }
 
@@ -935,9 +943,9 @@ def validate_invoice(
     if not lines:
         add("BR-16", "BG-25", "ERROR", "Invoice must contain at least one line item (BG-25).", False, "Add at least one billable line item.")
 
-    # Arithmetic checks (BR-CO-10, BR-CO-13, BR-CO-15)
+    # Arithmetic checks (EN 16931: BR-CO-10, BR-CO-13, BR-CO-14, BR-CO-15, BR-CO-16)
     computed_line_sum = Decimal("0.00")
-    computed_tax_sum = Decimal("0.00")
+    cat_bases: dict[tuple[str, Decimal], Decimal] = {}
     zero_vat_categories_used: set[str] = set()
 
     for ln in lines:
@@ -963,15 +971,24 @@ def validate_invoice(
             zero_vat_categories_used.add(cat)
             if rate > Decimal("0.00"):
                 add("BR-E-05", f"BT-152 (Line {ln.get('id')})", "ERROR", f"Line {ln.get('id')} uses 0%-tax category '{cat}' but declares {fmt_dec(rate)}% VAT.", True, "Set VAT rate to 0.00% or change category to 'S'.")
-        computed_tax_sum += (lnet * rate / Decimal("100")).quantize(TWO_DP, rounding=ROUND_HALF_UP)
+        cat_bases[(cat, rate)] = cat_bases.get((cat, rate), Decimal("0.00")) + lnet
+
+    computed_tax_sum = sum(
+        ((base * rate / Decimal("100")).quantize(TWO_DP, rounding=ROUND_HALF_UP) for (_, rate), base in cat_bases.items()),
+        Decimal("0.00"),
+    )
 
     decl_line_ext = q2(totals.get("line_extension", 0))
+    decl_allowance = q2(totals.get("allowance_total", 0))
+    decl_charge = q2(totals.get("charge_total", 0))
     decl_tax_excl = q2(totals.get("tax_exclusive", 0))
     decl_tax_amt = q2(totals.get("tax_amount", 0))
     decl_tax_incl = q2(totals.get("tax_inclusive", 0))
+    decl_prepaid = q2(totals.get("prepaid_amount", 0))
+    decl_rounding = q2(totals.get("rounding_amount", 0))
     decl_payable = q2(totals.get("payable_amount", 0))
 
-    if lines and abs(computed_line_sum - decl_line_ext) > Decimal("0.01"):
+    if lines and computed_line_sum != decl_line_ext:
         add(
             "BR-CO-10", "BT-106", "ERROR",
             f"Sum of line net amounts ({fmt_dec(computed_line_sum)}) does not equal LineExtensionAmount BT-106 ({fmt_dec(decl_line_ext)}).",
@@ -979,14 +996,23 @@ def validate_invoice(
             suggested_fix=f"Set BT-106 and BT-109 to {fmt_dec(computed_line_sum)}.",
         )
 
-    if abs((decl_tax_excl + decl_tax_amt) - decl_tax_incl) > Decimal("0.01"):
+    expected_tax_excl = decl_line_ext - decl_allowance + decl_charge
+    if expected_tax_excl != decl_tax_excl:
         add(
-            "BR-CO-13", "BT-112", "ERROR",
-            f"TaxExclusiveAmount ({fmt_dec(decl_tax_excl)}) + TaxAmount ({fmt_dec(decl_tax_amt)}) != TaxInclusiveAmount BT-112 ({fmt_dec(decl_tax_incl)}).",
+            "BR-CO-13", "BT-109", "ERROR",
+            f"LineExtensionAmount BT-106 ({fmt_dec(decl_line_ext)}) - AllowanceTotal BT-107 ({fmt_dec(decl_allowance)}) + ChargeTotal BT-108 ({fmt_dec(decl_charge)}) != TaxExclusiveAmount BT-109 ({fmt_dec(decl_tax_excl)}).",
             auto_fixable=True,
-            suggested_fix=f"Recalculate TaxAmount ({fmt_dec(computed_tax_sum)}) and TaxInclusiveAmount ({fmt_dec(computed_line_sum + computed_tax_sum)}).",
+            suggested_fix=f"Set TaxExclusiveAmount BT-109 to {fmt_dec(expected_tax_excl)}.",
         )
-    elif lines and abs(computed_tax_sum - decl_tax_amt) > Decimal("0.02"):
+
+    if (decl_tax_excl + decl_tax_amt) != decl_tax_incl:
+        add(
+            "BR-CO-15", "BT-112", "ERROR",
+            f"TaxExclusiveAmount BT-109 ({fmt_dec(decl_tax_excl)}) + TaxAmount BT-110 ({fmt_dec(decl_tax_amt)}) != TaxInclusiveAmount BT-112 ({fmt_dec(decl_tax_incl)}).",
+            auto_fixable=True,
+            suggested_fix=f"Recalculate TaxAmount ({fmt_dec(computed_tax_sum)}) and TaxInclusiveAmount ({fmt_dec(decl_tax_excl + computed_tax_sum)}).",
+        )
+    elif lines and decl_allowance == Decimal("0.00") and decl_charge == Decimal("0.00") and abs(computed_tax_sum - decl_tax_amt) > Decimal("0.02"):
         add(
             "BR-CO-14", "BT-110", "ERROR",
             f"Declared TaxAmount BT-110 ({fmt_dec(decl_tax_amt)}) drifts from computed VAT breakdown ({fmt_dec(computed_tax_sum)}).",
@@ -994,12 +1020,13 @@ def validate_invoice(
             suggested_fix=f"Align BT-110 to {fmt_dec(computed_tax_sum)} and update grand total.",
         )
 
-    if abs(decl_tax_incl - decl_payable) > Decimal("0.01"):
+    expected_payable = decl_tax_incl - decl_prepaid + decl_rounding
+    if expected_payable != decl_payable:
         add(
-            "BR-CO-15", "BT-115", "ERROR",
-            f"PayableAmount BT-115 ({fmt_dec(decl_payable)}) does not match TaxInclusiveAmount ({fmt_dec(decl_tax_incl)}) with zero prepaid amount.",
+            "BR-CO-16", "BT-115", "ERROR",
+            f"PayableAmount BT-115 ({fmt_dec(decl_payable)}) does not equal TaxInclusiveAmount BT-112 ({fmt_dec(decl_tax_incl)}) - PrepaidAmount BT-113 ({fmt_dec(decl_prepaid)}) + RoundingAmount BT-114 ({fmt_dec(decl_rounding)}).",
             auto_fixable=True,
-            suggested_fix=f"Set BT-115 to {fmt_dec(computed_line_sum + computed_tax_sum)}.",
+            suggested_fix=f"Set BT-115 to {fmt_dec(expected_payable)}.",
         )
 
     # Zero-VAT exemption reason (BR-E-10 / BR-AE-10)

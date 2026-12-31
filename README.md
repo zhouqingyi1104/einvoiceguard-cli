@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: zhouqingyi1104/einvoiceguard-cli@v1.1.0
+      - uses: zhouqingyi1104/einvoiceguard-cli@v1.1.1
         with:
           files: 'invoices/*.xml invoices/*.pdf'
           strict: 'true'
